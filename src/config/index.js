@@ -1,10 +1,16 @@
 require('dotenv').config();
 
+/** Tolerate dashboard paste slips: surrounding spaces/quotes or a leading "MONGODB_URI=". */
+const cleanUri = (raw) => {
+  const unquote = (v) => v.trim().replace(/^['"]+|['"]+$/g, '').trim();
+  return unquote(unquote(String(raw || '')).replace(/^MONGODB_URI\s*=\s*/i, ''));
+};
+
 const config = {
   env: process.env.NODE_ENV || 'development',
   port: parseInt(process.env.PORT, 10) || 5000,
   apiPrefix: process.env.API_PREFIX || '/api/v1',
-  mongodbUri: process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/price_comparison',
+  mongodbUri: cleanUri(process.env.MONGODB_URI) || 'mongodb://127.0.0.1:27017/price_comparison',
   jwt: {
     secret: process.env.JWT_SECRET || 'dev_secret_change_me',
     expiresIn: process.env.JWT_EXPIRES_IN || '7d',
