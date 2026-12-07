@@ -17,6 +17,8 @@ const Lock = require('./Lock');
 const AffiliateCampaign = require('./AffiliateCampaign');
 const AffiliateOffer = require('./AffiliateOffer');
 const SiteSetting = require('./SiteSetting');
+const Subscriber = require('./Subscriber');
+const ContactMessage = require('./ContactMessage');
 
 module.exports = {
   User,
@@ -41,4 +43,6 @@ module.exports = {
   AffiliateCampaign,
   AffiliateOffer,
   SiteSetting,
+  Subscriber,
+  ContactMessage,
 };

@@ -36,22 +36,27 @@ const bookingUrl = (link, marker) => {
   return marker ? `${url}${url.includes('?') ? '&' : '?'}marker=${encodeURIComponent(marker)}` : url;
 };
 
-/** Cheapest destinations from `origin` (3-letter code) — about 12 fares, one per destination. */
-const cheapFlights = async (origin) => {
+/**
+ * Cheapest destinations from `origin` (3-letter code) — about 12 fares, one per destination.
+ * With `destination`, the cheapest dates on that one route instead.
+ */
+const cheapFlights = async (origin, destination) => {
   const code = String(origin || '').toUpperCase();
   if (!/^[A-Z]{3}$/.test(code)) throw new AppError('Origin must be a 3-letter city code', 400, 'INVALID_CITY');
+  const dest = destination ? String(destination).toUpperCase() : '';
+  if (dest && !/^[A-Z]{3}$/.test(dest)) throw new AppError('Destination must be a 3-letter city code', 400, 'INVALID_CITY');
   const s = await settingsService.getAffiliateSettings();
   const token = settingsService.travelpayoutsToken(s);
-  if (!token) return { origin: code, originName: code, fares: [], enabled: false };
+  if (!token) return { origin: code, originName: code, destination: dest || null, fares: [], enabled: false };
 
-  return fareCache.get(`${code}:${s.travelpayouts.marker}`, async () => {
+  return fareCache.get(`${code}:${dest}:${s.travelpayouts.marker}`, async () => {
     const [names, res] = await Promise.all([
       loadCityNames(),
       axios
         .get(`${API}/aviasales/v3/prices_for_dates`, {
           timeout: 20_000,
           headers: { 'X-Access-Token': token },
-          params: { origin: code, currency: 'inr', sorting: 'price', one_way: true, unique: true, limit: 30, market: 'in' },
+          params: { origin: code, ...(dest ? { destination: dest } : {}), currency: 'inr', sorting: 'price', one_way: true, unique: !dest, limit: 30, market: 'in' },
         })
         .catch((err) => {
           const status = err.response?.status;
@@ -73,7 +78,7 @@ const cheapFlights = async (origin) => {
         durationMin: f.duration_to || f.duration || null,
         url: bookingUrl(f.link, s.travelpayouts.marker),
       }));
-    return { origin: code, originName: name(code), fares, enabled: true };
+    return { origin: code, originName: name(code), destination: dest || null, destinationName: dest ? name(dest) : null, fares, enabled: true };
   });
 };
 

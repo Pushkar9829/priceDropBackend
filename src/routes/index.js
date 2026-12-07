@@ -38,6 +38,9 @@ router.use('/offers', offerRoutes);
 router.get('/site-config', require('../controllers/offerController').siteConfig);
 router.get('/travel', require('../controllers/offerController').travel);
 router.get('/travel/flights', require('../controllers/offerController').flights);
+router.get('/travel/deals', require('../controllers/offerController').travelDeals);
+router.post('/subscribe', require('../controllers/offerController').subscribe);
+router.post('/contact', require('../controllers/offerController').contact);
 router.use('/admin', adminRoutes);
 router.use('/internal', internalRoutes);
 

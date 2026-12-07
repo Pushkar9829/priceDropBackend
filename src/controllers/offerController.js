@@ -45,8 +45,42 @@ const travel = asyncHandler(async (req, res) => {
 });
 
 const flights = asyncHandler(async (req, res) => {
-  const data = await require('../services/travelpayoutsService').cheapFlights(str(req.query.origin));
+  const data = await require('../services/travelpayoutsService').cheapFlights(str(req.query.origin), str(req.query.destination));
   return ApiResponse.success(res, data);
+});
+
+/** Home page deal grid: travel offers by kind (flights, hotels…), search text and sort. */
+const travelDeals = asyncHandler(async (req, res) => {
+  const q = { kind: str(req.query.kind), q: str(req.query.q), sort: str(req.query.sort), page: req.query.page, limit: req.query.limit };
+  const data = await cache.get(`travelDeals:${JSON.stringify(q)}`, () => cuelinksService.travelDeals(q));
+  return ApiResponse.success(res, data);
+});
+
+const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[a-z]{2,}$/i;
+/** "Travel offer updates" sign-up. Idempotent: signing up twice is not an error. */
+const subscribe = asyncHandler(async (req, res) => {
+  const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+  if (!EMAIL.test(email)) return ApiResponse.error(res, 'Enter a valid email address', 400, 'INVALID_EMAIL');
+  const { Subscriber } = require('../models');
+  await Subscriber.updateOne(
+    { email },
+    { $setOnInsert: { email, source: 'travel' }, $set: { unsubscribedAt: null } },
+    { upsert: true }
+  );
+  return ApiResponse.success(res, { subscribed: true }, 'Subscribed');
+});
+
+/** Contact form: stored for the team to read in the database. */
+const contact = asyncHandler(async (req, res) => {
+  const text = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+  const name = text(req.body?.name, 100);
+  const email = text(req.body?.email, 254).toLowerCase();
+  const message = text(req.body?.message, 2000);
+  if (!name || !message) return ApiResponse.error(res, 'Add your name, email and message.', 400, 'INVALID_MESSAGE');
+  if (!EMAIL.test(email)) return ApiResponse.error(res, 'Enter a valid email address', 400, 'INVALID_EMAIL');
+  const { ContactMessage } = require('../models');
+  await ContactMessage.create({ name, email, message });
+  return ApiResponse.success(res, { sent: true }, 'Message sent', 201);
 });
 
 /** Called after admin changes so the public pages update immediately. */
@@ -55,4 +89,4 @@ const clearCache = () => {
   require('../services/travelpayoutsService').clearCache();
 };
 
-module.exports = { list, stores, store, forDomain, siteConfig, travel, flights, clearCache };
+module.exports = { list, stores, store, forDomain, siteConfig, travel, flights, travelDeals, subscribe, contact, clearCache };

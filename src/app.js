@@ -63,6 +63,9 @@ const authLimiter = rateLimit({
 app.use(`${config.apiPrefix}/auth/login`, authLimiter);
 app.use(`${config.apiPrefix}/auth/register`, authLimiter);
 app.use(`${config.apiPrefix}/auth/change-password`, authLimiter);
+// Email sign-ups: same tight limit, so the endpoint can't be used to stuff the list
+app.use(`${config.apiPrefix}/subscribe`, authLimiter);
+app.use(`${config.apiPrefix}/contact`, authLimiter);
 
 // Short shared caching for anonymous catalog reads; personalised/admin responses stay private
 const PUBLIC_CACHE = /^\/(products|deals|brands)(\/|$)/;

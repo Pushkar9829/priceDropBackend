@@ -350,6 +350,104 @@ const getTravel = async () => {
   return { partners: partners.map(publicCampaign), offers: offers.map(publicOffer) };
 };
 
+/**
+ * Travel deal kinds shown on the home page rail. Cuelinks only tags stores "Travel", so kinds
+ * are worked out here: a single-purpose store (an airline, a hotel chain, a trek company) by
+ * its name; a multi-purpose booking site (Trip.com, Klook, MakeMyTrip…) by each offer's words.
+ */
+const STORE_KINDS = [
+  ['flights', /\bair|fly|akasa|airpaz|aviasales|indigo|spicejet|vistara|omanair|airlines|airways|flight/i],
+  ['hotels', /hotel|resort|trivago|anantara|millennium|\bitc\b|vilagale|senator|aladin|\bzen\b|homestay/i],
+  ['treks', /thrillophilia|adventuras|trek|adventure/i],
+  ['self-drive', /discovercars|zoomcar|car rental|self[- ]?drive/i],
+  ['buses', /redbus|abhibus|\bbus\b/i],
+  ['cabs', /\bcabs?\b|taxi|uber|ola\b/i],
+  ['activities', /klook|pelago|thrillophilia|byfood/i],
+  ['holidays', /trafalgar|holiday|tours\b/i],
+  ['foods', /byfood|food|restaurant/i],
+];
+const OFFER_KINDS = [
+  ['flights', /flight|airfare|airline|\bfly\b/i],
+  ['hotels', /hotel|\bstays?\b|resort|villa|homestay|accommodation/i],
+  ['buses', /\bbus(es)?\b/i],
+  ['holidays', /holiday|package|vacation|getaway|honeymoon|cruise/i],
+  ['treks', /\btrek|adventure|camping|\bcamp\b|rafting|safari/i],
+  ['self-drive', /car rental|rent a car|self[- ]?drive|bike rental|scooter rental/i],
+  ['cabs', /\bcabs?\b|taxi|airport transfer|chauffeur/i],
+  ['activities', /activit|attraction|things to do|theme park|museum|sightseeing|day tour|experiences?\b/i],
+  ['foods', /\bfood|restaurant|dining|cuisine/i],
+];
+const SALE = /black friday|cyber monday|\bsale\b|flash deal|mega deal/i;
+
+const kindsOf = (storeName, text) => {
+  const byStore = STORE_KINDS.filter(([, re]) => re.test(storeName)).map(([k]) => k);
+  const kinds = new Set(byStore);
+  // Booking sites sell everything: read the offer itself (also for Klook-style activity stores)
+  if (!byStore.length || byStore.includes('activities')) {
+    for (const [k, re] of OFFER_KINDS) if (re.test(text)) kinds.add(k);
+  }
+  if (SALE.test(text)) kinds.add('sale');
+  // "Explore — things to do, city by city": activities and holidays together
+  if (kinds.has('activities') || kinds.has('holidays')) kinds.add('explore');
+  return [...kinds];
+};
+
+/**
+ * Home page "Offers for your next trip": live offers from travel stores (and food stores for
+ * the Foods tab), plus a "brand deals" card for travel stores that have no offer listed right now.
+ * Small set (a few hundred at most), so filter/sort/paginate in memory.
+ */
+const travelDeals = async ({ kind, q, sort, page, limit } = {}) => {
+  const { page: p, limit: l, skip } = pageOf(page, limit, 500);
+  const base = await listedCampaignFilter();
+  const wanted = kind === 'foods' ? ['Food & Grocery', 'Grocery & Food'] : ['Travel'];
+  const stores = await AffiliateCampaign.find({ ...base, categories: { $in: wanted, $nin: base.categories.$nin } }).lean();
+  const offers = stores.length
+    ? await AffiliateOffer.find({ campaign: { $in: stores.map((s) => s._id) }, ...liveOffer() })
+        .sort({ pinned: -1, createdAt: -1 })
+        .populate('campaign', 'slug name image domain')
+        .lean()
+    : [];
+
+  const withOffers = new Set(offers.map((o) => String(o.campaign?._id || o.campaign)));
+  let items = [
+    ...offers.map((o) => {
+      const item = publicOffer(o);
+      const kinds = kindsOf(item.store?.name || '', `${o.title} ${o.description || ''}`);
+      if (kind === 'foods' && !kinds.includes('foods')) kinds.push('foods');
+      return { ...item, kind: 'offer', kinds, createdAt: o.createdAt };
+    }),
+    ...stores
+      .filter((s) => !withOffers.has(String(s._id)) && s.trackingUrl)
+      .map((s) => {
+        const kinds = kindsOf(s.name, '');
+        if (kind === 'foods' && !kinds.includes('foods')) kinds.push('foods');
+        return {
+          id: s._id,
+          kind: 'store',
+          kinds,
+          title: `Deals on ${s.name}`,
+          description: '',
+          couponCode: '',
+          url: s.trackingUrl,
+          endDate: null,
+          createdAt: s.createdAt,
+          store: { slug: s.slug, name: s.name, image: s.image, domain: s.domain },
+        };
+      }),
+  ];
+
+  if (kind && kind !== 'all') items = items.filter((i) => i.kinds.includes(kind));
+  if (q) {
+    const re = new RegExp(escapeRegex(String(q).trim()), 'i');
+    items = items.filter((i) => re.test(i.title) || re.test(i.description || '') || re.test(i.store?.name || ''));
+  }
+  const byName = (a, b) => (a.store?.name || '').localeCompare(b.store?.name || '') || (a.kind === 'offer' ? -1 : 1);
+  items.sort(sort === 'latest' ? (a, b) => new Date(b.createdAt) - new Date(a.createdAt) : byName);
+
+  return { items: items.slice(skip, skip + l), total: items.length, page: p, pages: Math.max(1, Math.ceil(items.length / l)) };
+};
+
 // ---------- Admin ----------
 
 const adminCampaign = (c) => ({
@@ -444,6 +542,7 @@ module.exports = {
   getStore,
   offersForDomain,
   getTravel,
+  travelDeals,
   adminListCampaigns,
   adminUpdateCampaign,
   adminListOffers,
